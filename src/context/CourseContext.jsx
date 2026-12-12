@@ -64,8 +64,8 @@ export const CourseProvider = ({ children }) => {
 
   const resolveBundleCourses = async (coursesData = [], isPartnerUser = false) => {
     const hasBundle = (coursesData || []).some((c) => c.courseId === "bundle");
-    // Strictly only grant all courses if user actually owns a bundle or is verified partner account
-    if (!hasBundle && !isPartnerUser) return coursesData;
+    const hasEnrolledCourses = Array.isArray(coursesData) && coursesData.length > 0;
+    if (!hasBundle && !isPartnerUser && !hasEnrolledCourses) return coursesData;
 
     try {
       const coursesSnap = await getDocs(collection(db, "courseVideos"));
@@ -79,17 +79,43 @@ export const CourseProvider = ({ children }) => {
         );
       }
 
+      const courseMap = new Map(allCourses.map((c) => [c.id, c]));
+
+      const extractSafeLectures = (c) => {
+        if (c?.lectures && Array.isArray(c.lectures) && c.lectures.length > 0) {
+          return c.lectures;
+        }
+        if (c?.videoId) {
+          return [{ id: Date.now(), videoId: c.videoId, title: c.title, url: c.url || "" }];
+        }
+        return [];
+      };
+
+      // If user only has individual courses (not bundle / not partner), sync their lectures from live courseVideos
+      if (!hasBundle && !isPartnerUser) {
+        return (coursesData || []).map((ec) => {
+          const liveCourse = courseMap.get(ec.courseId);
+          if (!liveCourse) return ec;
+          const liveLectures = extractSafeLectures(liveCourse);
+          return {
+            ...ec,
+            title: liveCourse.title ? String(liveCourse.title) : ec.title,
+            image: liveCourse.image || liveCourse.thumbnail || ec.image,
+            lectures: liveLectures.length > 0 ? liveLectures : ec.lectures,
+          };
+        });
+      }
+
       const dynamicCourses = allCourses.map((c) => {
         const existing = (coursesData || []).find((ec) => ec.courseId === c.id);
-        if (existing) return existing;
-
-        let safeLectures = [];
-        if (c.lectures && Array.isArray(c.lectures)) {
-          safeLectures = c.lectures;
-        } else if (c.videoId) {
-          safeLectures = [
-            { id: Date.now(), videoId: c.videoId, title: c.title, url: c.url || "" },
-          ];
+        const safeLectures = extractSafeLectures(c);
+        if (existing) {
+          return {
+            ...existing,
+            title: c.title ? String(c.title) : existing.title,
+            image: c.image || c.thumbnail || existing.image,
+            lectures: safeLectures.length > 0 ? safeLectures : existing.lectures,
+          };
         }
 
         return {
@@ -121,26 +147,35 @@ export const CourseProvider = ({ children }) => {
   };
 
   useEffect(() => {
+    let isCancelled = false;
+
     if (currentUser) {
       const docRef = doc(db, "enrolledCourses", currentUser.uid);
 
       const unsubscribe = onSnapshot(docRef, async (docSnap) => {
         const isPartnerUser = await checkIsPartnerUser();
+        if (isCancelled) return;
         if (docSnap.exists()) {
           const coursesData = docSnap.data().courses || [];
           const resolvedData = await resolveBundleCourses(coursesData, isPartnerUser);
-          setEnrolledCourses(resolvedData);
+          if (!isCancelled) setEnrolledCourses(resolvedData);
         } else if (isPartnerUser) {
           const resolvedData = await resolveBundleCourses([], isPartnerUser);
-          setEnrolledCourses(resolvedData);
+          if (!isCancelled) setEnrolledCourses(resolvedData);
         } else {
-          setEnrolledCourses([]);
+          if (!isCancelled) setEnrolledCourses([]);
         }
       });
 
-      return () => unsubscribe();
+      return () => {
+        isCancelled = true;
+        unsubscribe();
+      };
     } else {
       setEnrolledCourses([]);
+      return () => {
+        isCancelled = true;
+      };
     }
   }, [currentUser, userData, isMainSite, agency?.id]);
 
@@ -325,24 +360,27 @@ export const CourseProvider = ({ children }) => {
 
   const isEnrolled = useCallback(
     (courseId) => {
+      if (!currentUser) return false;
       return enrolledCourses.some((course) => course.courseId === courseId);
     },
-    [enrolledCourses]
+    [enrolledCourses, currentUser]
   );
 
   const getCourseProgress = useCallback(
     (courseId) => {
+      if (!currentUser) return 0;
       const course = enrolledCourses.find((c) => c.courseId === courseId);
       return course ? course.progress : 0;
     },
-    [enrolledCourses]
+    [enrolledCourses, currentUser]
   );
 
   const getEnrolledCourse = useCallback(
     (courseId) => {
+      if (!currentUser) return undefined;
       return enrolledCourses.find((c) => c.courseId === courseId);
     },
-    [enrolledCourses]
+    [enrolledCourses, currentUser]
   );
 
   return (
