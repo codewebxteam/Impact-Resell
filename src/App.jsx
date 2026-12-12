@@ -260,28 +260,18 @@ const PortalPage = (props) => {
 
 // --- Dynamic Certificate Verification Page Wrapper ---
 const VerifyPage = () => {
-  const { isMainSite, agency } = useAgency();
+  const { isMainSite } = useAgency();
 
-  if (isMainSite) {
-    return (
-      <>
-        <Navbar />
-        <VerifyCertificate />
-        <Footer />
-      </>
-    );
+  if (!isMainSite) {
+    return <Navigate to="/" replace />;
   }
 
-  const activeTheme = agency?.theme || "theme1";
-
   return (
-    <div className="relative min-h-screen flex flex-col">
-      <ThemeHeader currentTheme={activeTheme} />
-      <main className="flex-grow">
-        <VerifyCertificate />
-      </main>
-      <ThemeFooter currentTheme={activeTheme} />
-    </div>
+    <>
+      <Navbar />
+      <VerifyCertificate />
+      <Footer />
+    </>
   );
 };
 

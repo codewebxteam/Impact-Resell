@@ -294,15 +294,17 @@ const CourseDetails = () => {
                 <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed">
                   Complete all modules and submit your project to receive a verified digital completion certificate with online QR verification.
                 </p>
-                <div className="pt-2">
-                  <Link
-                    to="/verify"
-                    className="inline-flex items-center gap-2 text-xs font-bold text-amber-300 hover:text-white transition-colors"
-                  >
-                    <span>Check Certificate Verification System</span>
-                    <ArrowRight className="size-3.5" />
-                  </Link>
-                </div>
+                {isMainSite && (
+                  <div className="pt-2">
+                    <Link
+                      to="/verify"
+                      className="inline-flex items-center gap-2 text-xs font-bold text-amber-300 hover:text-white transition-colors"
+                    >
+                      <span>Check Certificate Verification System</span>
+                      <ArrowRight className="size-3.5" />
+                    </Link>
+                  </div>
+                )}
               </div>
 
               <div className="size-40 rounded-2xl bg-white/10 backdrop-blur-xs border border-white/20 p-4 shadow-lg flex flex-col items-center justify-center text-center shrink-0">

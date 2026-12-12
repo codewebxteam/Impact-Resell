@@ -102,7 +102,7 @@ const Theme2Footer = ({ currentTheme = "theme2" }) => {
       ...(isMainSite ? [{ name: "Register as a Partner", href: "#", isPartner: true }] : []),
     ],
     Resources: [
-      { name: "Verify Certificate", href: "/verify" },
+      ...(isMainSite ? [{ name: "Verify Certificate", href: "/verify" }] : []),
       { name: "Blog", href: "/blog" },
     ],
     Legal: [

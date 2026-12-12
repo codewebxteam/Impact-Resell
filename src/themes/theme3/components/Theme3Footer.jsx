@@ -99,7 +99,7 @@ const Theme3Footer = ({ currentTheme = "theme3" }) => {
       { name: "Contact Us", href: getRoute("/contact") },
     ],
     Company: [
-      { name: "Verify Certificate", href: "/verify" },
+      ...(isMainSite ? [{ name: "Verify Certificate", href: "/verify" }] : []),
       { name: "Privacy Policy", href: "#", type: "privacy" },
       { name: "Refund Policy", href: "#", type: "refund" },
       ...(isMainSite ? [{ name: "Register as a Partner", href: "#", isPartner: true }] : []),

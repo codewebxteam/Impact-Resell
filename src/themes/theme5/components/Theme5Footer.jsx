@@ -323,12 +323,14 @@ const Theme5Footer = ({ currentTheme = "theme5" }) => {
                   Refund Policy
                 </button>
               </li>
-              <li>
-                <Link to="/verify" className="text-indigo-600 font-bold hover:underline flex items-center gap-1.5 pt-1">
-                  <FileCheck className="size-3.5" />
-                  Verify Certificate
-                </Link>
-              </li>
+              {isMainSite && (
+                <li>
+                  <Link to="/verify" className="text-indigo-600 font-bold hover:underline flex items-center gap-1.5 pt-1">
+                    <FileCheck className="size-3.5" />
+                    Verify Certificate
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 

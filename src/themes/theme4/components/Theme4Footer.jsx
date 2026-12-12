@@ -144,7 +144,7 @@ const Theme4Footer = ({ currentTheme = "theme4" }) => {
       { name: "Contact Us", href: getRoute("/contact") },
     ],
     Company: [
-      { name: "Verify Certificate", href: "/verify", isVerify: true },
+      ...(isMainSite ? [{ name: "Verify Certificate", href: "/verify", isVerify: true }] : []),
       { name: "Privacy Policy", href: "#", type: "privacy" },
       { name: "Refund Policy", href: "#", type: "refund" },
       ...(isMainSite ? [{ name: "Register as a Partner", href: "#", isPartner: true }] : []),

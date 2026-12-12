@@ -75,9 +75,11 @@ const CertificateItem = ({ courseData }) => {
   const courseId = courseData.courseId || courseData.id;
   const title = courseData.title || "Untitled Course";
 
-  // [LOGIC] Dynamic Issuer Name & Link
+  // [LOGIC] Dynamic Issuer Name & Logo
   const issuerName =
     !isMainSite && agency ? agency.name : "AI Courses";
+  const partnerLogo = !isMainSite ? (agency?.logoUrl || agency?.logo || "") : "";
+  const activeLogoSrc = partnerLogo || impactLogo;
   const verificationLink = `${window.location.origin}/verify`; // Current Domain Link
 
   // Progress Logic (Rounded)
@@ -164,23 +166,109 @@ const CertificateItem = ({ courseData }) => {
   const isUnlocked = isEligible;
   const [downloading, setDownloading] = useState(false);
 
-  // --- PDF GENERATOR (UPDATED FOR DYNAMIC DATA) ---
-  const generatePDF = () => {
-    setDownloading(true);
-    const doc = new jsPDF({
-      orientation: "landscape",
-      unit: "mm",
-      format: "a4",
+  // Helper: Render Unicode-safe text (Hindi/English/Long names) as high-DPI transparent PNG for jsPDF
+  const renderTextAsImage = (
+    text,
+    {
+      fontFamily = "Georgia, 'Times New Roman', serif",
+      fontStyle = "italic",
+      fontWeight = "bold",
+      baseFontSizePx = 110,
+      color = "#0f172a",
+      maxWidthMm = 140,
+      heightMm = 20,
+    } = {},
+  ) => {
+    const pxPerMm = 12; // ~300 DPI crisp rendering
+    const canvasWidth = Math.round(maxWidthMm * pxPerMm);
+    const canvasHeight = Math.round(heightMm * pxPerMm);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
+    const ctx = canvas.getContext("2d");
+
+    const safeText = (text || "").trim() || "Student";
+    let fontSize = baseFontSizePx;
+    const minFontSize = 36;
+
+    ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
+    let measured = ctx.measureText(safeText).width;
+    while (measured > canvasWidth * 0.92 && fontSize > minFontSize) {
+      fontSize -= 4;
+      ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
+      measured = ctx.measureText(safeText).width;
+    }
+
+    ctx.fillStyle = color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(safeText, canvasWidth / 2, canvasHeight / 2);
+
+    return canvas.toDataURL("image/png");
+  };
+
+  // Helper: Load any image (PNG/JPG/WEBP/SVG/URL) into a clean PNG DataURL with aspect ratio
+  const loadLogoForPdf = (src) =>
+    new Promise((resolve) => {
+      const tryLoad = (imageSrc, isFallback = false) => {
+        const img = new Image();
+        if (typeof imageSrc === "string" && imageSrc.startsWith("http")) {
+          img.crossOrigin = "Anonymous";
+        }
+        img.onload = () => {
+          try {
+            const natW = img.naturalWidth || img.width || 200;
+            const natH = img.naturalHeight || img.height || 200;
+            const canvas = document.createElement("canvas");
+            const scale = 3;
+            canvas.width = Math.max(natW, 120) * scale;
+            canvas.height = Math.max(natH, 120) * scale;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve({
+              dataUrl: canvas.toDataURL("image/png"),
+              aspect: natW / natH,
+            });
+          } catch {
+            if (!isFallback && imageSrc !== impactLogo) {
+              tryLoad(impactLogo, true);
+            } else {
+              resolve(null);
+            }
+          }
+        };
+        img.onerror = () => {
+          if (!isFallback && imageSrc !== impactLogo) {
+            tryLoad(impactLogo, true);
+          } else {
+            resolve(null);
+          }
+        };
+        img.src = imageSrc;
+      };
+      tryLoad(src);
     });
-    const width = doc.internal.pageSize.getWidth();
-    const height = doc.internal.pageSize.getHeight();
-    const centerX = width / 2;
 
-    const img = new Image();
-    img.crossOrigin = "Anonymous";
-    img.src = impactLogo;
+  // --- PDF GENERATOR (UPDATED FOR UNICODE, PARTNER LOGO & DYNAMIC DATA) ---
+  const generatePDF = async () => {
+    setDownloading(true);
+    try {
+      const doc = new jsPDF({
+        orientation: "landscape",
+        unit: "mm",
+        format: "a4",
+      });
+      const width = doc.internal.pageSize.getWidth();
+      const height = doc.internal.pageSize.getHeight();
+      const centerX = width / 2;
 
-    img.onload = () => {
+      const logoResult = await loadLogoForPdf(activeLogoSrc);
+      if (!logoResult) {
+        alert("Logo Error! Please check logo configuration.");
+        setDownloading(false);
+        return;
+      }
+
       // 1. CLEAN WHITE BACKGROUND
       doc.setFillColor(255, 255, 255);
       doc.rect(0, 0, width, height, "F");
@@ -225,14 +313,23 @@ const CertificateItem = ({ courseData }) => {
         "F",
       );
 
-      const logoSize = 30;
+      // Logo (Primary Impact logo by default, Partner logo if configured)
+      const maxLogoW = 50;
+      const maxLogoH = 28;
+      let drawW = maxLogoH * (logoResult.aspect || 1);
+      let drawH = maxLogoH;
+      if (drawW > maxLogoW) {
+        drawW = maxLogoW;
+        drawH = maxLogoW / (logoResult.aspect || 1);
+      }
+      const logoY = 20 + (maxLogoH - drawH) / 2;
       doc.addImage(
-        img,
+        logoResult.dataUrl,
         "PNG",
-        centerX - logoSize / 2,
-        20,
-        logoSize,
-        logoSize,
+        centerX - drawW / 2,
+        logoY,
+        drawW,
+        drawH,
         undefined,
         "FAST",
       );
@@ -250,22 +347,59 @@ const CertificateItem = ({ courseData }) => {
       doc.setTextColor(100, 110, 120);
       doc.setFontSize(12);
       doc.setFont("helvetica", "normal");
-      doc.text("This certificate is proudly presented to", centerX, 90, {
+      doc.text("This certificate is proudly presented to", centerX, 88, {
         align: "center",
       });
 
-      doc.setTextColor(15, 23, 42);
-      doc.setFont("times", "bolditalic");
-      doc.setFontSize(45);
-      doc.text(displayData.studentName, centerX, 110, { align: "center" });
+      // Student Name rendered via Canvas (supports English, Hindi/Unicode & auto-fits width)
+      const nameBoxW = 190;
+      const nameBoxH = 22;
+      const studentNameImg = renderTextAsImage(displayData.studentName, {
+        fontFamily: "Georgia, 'Times New Roman', 'Noto Sans Devanagari', sans-serif",
+        fontStyle: "italic",
+        fontWeight: "bold",
+        baseFontSizePx: 145,
+        color: "#0f172a",
+        maxWidthMm: nameBoxW,
+        heightMm: nameBoxH,
+      });
+      doc.addImage(
+        studentNameImg,
+        "PNG",
+        centerX - nameBoxW / 2,
+        92,
+        nameBoxW,
+        nameBoxH,
+        undefined,
+        "FAST",
+      );
+
       doc.setDrawColor(200, 200, 200);
       doc.setLineWidth(0.5);
-      doc.line(centerX - 70, 113, centerX + 70, 113);
+      doc.line(centerX - 70, 114, centerX + 70, 114);
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(24);
-      doc.setTextColor(8, 145, 178);
-      doc.text(displayData.courseTitle, centerX, 128, { align: "center" });
+      // Course Title rendered via Canvas (supports long titles & Unicode)
+      const courseBoxW = 220;
+      const courseBoxH = 14;
+      const courseTitleImg = renderTextAsImage(displayData.courseTitle, {
+        fontFamily: "Arial, Helvetica, 'Noto Sans Devanagari', sans-serif",
+        fontStyle: "normal",
+        fontWeight: "bold",
+        baseFontSizePx: 85,
+        color: "#0891b2",
+        maxWidthMm: courseBoxW,
+        heightMm: courseBoxH,
+      });
+      doc.addImage(
+        courseTitleImg,
+        "PNG",
+        centerX - courseBoxW / 2,
+        118,
+        courseBoxW,
+        courseBoxH,
+        undefined,
+        "FAST",
+      );
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(11);
@@ -296,13 +430,28 @@ const CertificateItem = ({ courseData }) => {
       doc.setTextColor(15, 23, 42);
       doc.text("DATE ISSUED", leftCenterX, lineY + 6, { align: "center" });
 
-      doc.setFont("times", "bolditalic");
-      doc.setFontSize(20);
-      doc.setTextColor(15, 23, 42);
-      // [UPDATED] Dynamic Signature Name
-      doc.text(issuerName, rightCenterX, lineY - 3, {
-        align: "center",
+      // Dynamic Signature Name rendered via Canvas (supports long/Unicode academy names)
+      const sigBoxW = 90;
+      const sigBoxH = 12;
+      const sigImg = renderTextAsImage(issuerName, {
+        fontFamily: "Georgia, 'Times New Roman', 'Noto Sans Devanagari', sans-serif",
+        fontStyle: "italic",
+        fontWeight: "bold",
+        baseFontSizePx: 72,
+        color: "#0f172a",
+        maxWidthMm: sigBoxW,
+        heightMm: sigBoxH,
       });
+      doc.addImage(
+        sigImg,
+        "PNG",
+        rightCenterX - sigBoxW / 2,
+        lineY - 12.5,
+        sigBoxW,
+        sigBoxH,
+        undefined,
+        "FAST",
+      );
       doc.setLineWidth(0.5);
       doc.line(rightCenterX - 30, lineY, rightCenterX + 30, lineY);
       doc.setFont("helvetica", "bold");
@@ -317,26 +466,28 @@ const CertificateItem = ({ courseData }) => {
       doc.setFontSize(8);
       doc.setTextColor(15, 23, 42);
       doc.text(`CERTIFICATE ID: ${displayData.certificateId}`, 15, height - 13);
-      doc.setFont("helvetica", "normal");
-      doc.setTextColor(100, 100, 100);
-      // [UPDATED] Dynamic Verification Link
-      doc.text(
-        `Verify authenticity at: ${verificationLink}`,
-        width - 15,
-        height - 13,
-        { align: "right" },
-      );
+
+      // Show verification link ONLY on main site (removed for partner sites)
+      if (isMainSite) {
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(100, 100, 100);
+        doc.text(
+          `Verify authenticity at: ${verificationLink}`,
+          width - 15,
+          height - 13,
+          { align: "right" },
+        );
+      }
 
       doc.save(
-        `Certificate_${displayData.studentName.replace(/\s/g, "_")}.pdf`,
+        `Certificate_${(displayData.studentName || "Student").replace(/\s/g, "_")}.pdf`,
       );
+    } catch (err) {
+      console.error("Certificate PDF Error:", err);
+      alert("Could not generate certificate PDF. Please try again.");
+    } finally {
       setDownloading(false);
-    };
-
-    img.onerror = () => {
-      alert("Logo Error! Please check src/assets/impact-logo.png");
-      setDownloading(false);
-    };
+    }
   };
 
   return (
@@ -357,8 +508,11 @@ const CertificateItem = ({ courseData }) => {
             <div className="flex flex-col items-center gap-3">
               <div className="size-16 rounded-full bg-emerald-500/10 flex items-center justify-center mb-1">
                 <img
-                  src={impactLogo}
+                  src={activeLogoSrc}
                   alt="Logo"
+                  onError={(e) => {
+                    e.currentTarget.src = impactLogo;
+                  }}
                   className="size-10 object-contain opacity-90"
                 />
               </div>
